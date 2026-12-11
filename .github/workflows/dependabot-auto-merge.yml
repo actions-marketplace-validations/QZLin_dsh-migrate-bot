@@ -1,0 +1,44 @@
+# Dependabot opens the pull request; this workflow is what merges it.
+#
+# Dependabot never merges on its own. GitHub's auto-merge does, once the
+# protection rule on main is satisfied, so main requires the `test` and
+# `composite` checks and the repository must allow auto-merge; `gh pr merge
+# --auto` fails outright while auto-merge is disabled.
+#
+# Every update type arms auto-merge, majors included: the checks are the gate,
+# so a major that breaks the build, the type check, the gates or the tests never
+# lands. A major that passes them still changes behaviour no test covers, which
+# is the price of merging without reading the diff.
+#
+# The permissions block is not optional. A workflow Dependabot triggers gets a
+# read-only GITHUB_TOKEN, and declaring `contents` and `pull-requests` as write
+# is the documented way to raise it. `pull_request_target` is no way around that
+# — for a pull request whose base ref Dependabot created, its token is read-only
+# as well — and a public repository now blocks that event by default.
+
+name: dependabot-auto-merge
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable auto-merge
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge --auto --squash "$PR_URL"

@@ -1,0 +1,57 @@
+# Dependabot keeps this project's dependencies current.
+#
+# The npm ecosystem is the one that understands package.json together with
+# pnpm-lock.yaml, and it rewrites both; nothing pnpm-specific belongs here.
+# github-actions keeps the `uses:` pins current — in the workflows under
+# .github/workflows and in action.yml, so the composite Action's own actions too.
+#
+# Dependabot only opens the pull request. Merging is a separate concern, in
+# .github/workflows/dependabot-auto-merge.yml: every update, a major included,
+# arms auto-merge and lands once the required checks on main pass.
+#
+# Version updates keep Dependabot's default three-day cooldown, so a release
+# must be three days old before it is proposed. Security updates ignore both the
+# cooldown and the schedule and are opened as soon as an advisory is published.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    # Raise the range in package.json together with the lockfile: consumers of
+    # this package install from the published manifest, not from this lockfile.
+    versioning-strategy: increase
+    # Commit and pull request titles carry the conventional type `build` and the
+    # scope `deps` or `deps-dev`. Dependabot infers that from the repository's
+    # history already, which is the form it proposes; stating it here keeps it
+    # explicit. `build` is not a type cz bump parses, so dependency bumps stay
+    # out of the changelog.
+    commit-message:
+      prefix: build
+      include: scope
+    labels:
+      - dependencies
+
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:30'
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    labels:
+      - dependencies
+    ignore:
+      # The release process owns this pin: cz bump rewrites it from version_files
+      # in .cz.toml together with package.json, so migrate.yml always runs this
+      # repository's own release rather than one Dependabot picked.
+      - dependency-name: QZLin/dsh-migrate-bot
