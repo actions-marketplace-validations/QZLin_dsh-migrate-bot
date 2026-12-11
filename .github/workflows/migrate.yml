@@ -64,7 +64,7 @@ jobs:
       verified_tag: ${{ steps.action.outputs.verified_tag }}
       pull_request_url: ${{ steps.action.outputs.pull_request_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - id: action
         uses: QZLin/dsh-migrate-bot@v3.1.0
         with:
