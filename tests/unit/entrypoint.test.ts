@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { parse } from 'yaml'
+import { loadConfigFile } from '../../src/config/load.ts'
 import { appRootFrom } from '../../src/paths.ts'
 
 const root = appRootFrom(import.meta.url)
@@ -37,8 +38,8 @@ function argv(inputs: Record<string, string>, args: string[] = []): string[] {
 }
 
 test('the inputs of a run become its arguments, and an empty input none', { skip: withoutArrays }, () => {
-  assert.deepEqual(argv({ INPUT_WORKDIR: '.', INPUT_CONFIG: 'cfg.yml', INPUT_TARGET: '', INPUT_FORCE: 'true', INPUT_SKIP_GITHUB: 'false' }), [
-    'bump', '--workdir', '<workspace>/.', '--config=cfg.yml', '--force',
+  assert.deepEqual(argv({ INPUT_WORKDIR: '.', INPUT_CONFIG_FILE: 'cfg.yml', INPUT_TARGET: '', INPUT_FORCE: 'true', INPUT_SKIP_GITHUB: 'false' }), [
+    'bump', '--workdir', '<workspace>/.', '--config-file=cfg.yml', '--force',
   ])
 })
 
@@ -70,4 +71,37 @@ test('every input the action declares is mapped by the manifest and the entrypoi
     assert.ok(script.includes(name), `${input} is declared but the entrypoint does not read ${name}`)
   }
   assert.equal(action.runs.using, 'composite')
+})
+
+test('inline YAML is passed as one literal argument, including shell syntax and newlines', { skip: withoutArrays }, () => {
+  const source = 'hooks:\n  afterBump:\n    - echo "$(touch should-not-run)"\n    - echo `literal`\n'
+  assert.deepEqual(argv({ INPUT_CONFIG: source }), ['bump', '--workdir', '<workspace>/.', `--config=${source}`])
+})
+
+test('the reusable workflow forwards both configuration sources to the Action', () => {
+  const workflow = parse(readFileSync(resolve(root, '.github/workflows/migrate.yml'), 'utf8')) as {
+    on: { workflow_call: { inputs: Record<string, { default: string }> } }
+    jobs: { bump: { steps: Array<{ id?: string; with?: Record<string, string> }> } }
+  }
+  const inputs = workflow.on.workflow_call.inputs
+  assert.equal(inputs.config_file?.default, '')
+  assert.equal(inputs.config?.default, '')
+  const action = workflow.jobs.bump.steps.find(step => step.id === 'action')
+  assert.equal(action?.with?.config_file, '${{ inputs.config_file }}')
+  assert.equal(action?.with?.config, '${{ inputs.config }}')
+})
+
+test('the selftest passes its configuration file through the Action inputs', { skip: withoutArrays }, () => {
+  const workflow = parse(readFileSync(resolve(root, '.github/workflows/selftest.yml'), 'utf8')) as {
+    jobs: { composite: { steps: Array<{ uses?: string; with?: Record<string, string> }> } }
+  }
+  const inputs = workflow.jobs.composite.steps.find(step => step.uses === './')?.with
+  assert.ok(inputs)
+  assert.equal(inputs.config, undefined)
+  assert.ok(inputs.config_file)
+  const config = loadConfigFile(resolve(root, inputs.workdir!, inputs.config_file))
+  assert.equal(config.checks.boot.enabled, false)
+  assert.equal(config.checks.web.enabled, false)
+  const environment = Object.fromEntries(Object.entries(inputs).map(([name, value]) => [`INPUT_${name.toUpperCase()}`, value]))
+  assert.ok(argv(environment).includes(`--config-file=${inputs.config_file}`))
 })

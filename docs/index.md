@@ -11,6 +11,8 @@ The entry point to the documentation: [README.md](../README.md) is where a consu
 | Running the Action locally, and what a run without GitHub still writes | `README.md` | [Run it locally](../README.md#run-it-locally) |
 | Installing the Action: the workflow, the permissions, the configuration file | `docs/operations/install.md` | [The workflow](operations/install.md#the-workflow) |
 | What the proposal is, and what a maintainer does with a draft | `docs/operations/install.md` | [The proposal](operations/install.md#the-proposal) |
+| Running repository scripts before the bump or around verification | `docs/design/workflow.md` | [What a consumer sees](design/workflow.md#5-what-a-consumer-sees) |
+| Delegating automatic merging to the Action | `docs/operations/install.md` | [The proposal](operations/install.md#the-proposal) |
 | What the state branch stores, and what a run without GitHub still writes | `docs/operations/install.md` | [The state branch](operations/install.md#the-state-branch) |
 | A copy of the reusable workflow, for a variable of your own | `docs/operations/install.md` | [A copy of the reusable workflow](operations/install.md#a-copy-of-the-reusable-workflow) |
 | Releasing the Action | `docs/operations/release.md` | [Releasing](operations/release.md#releasing) |
@@ -26,6 +28,7 @@ The entry point to the documentation: [README.md](../README.md) is where a consu
 | The three checks, what each one runs, and what a check may read | `docs/design/checks.md` | [The checks](design/checks.md#the-checks) |
 | Why the checks are keyless, and what that bounds | `docs/design/checks.md` | [What a check may read](design/checks.md#what-a-check-may-read) |
 | Every state, transition and guard of the migration statechart | `docs/reference/workflow.md` | [States](reference/workflow.md#states) |
+| Choosing inline YAML or a configuration file | `docs/operations/install.md` | [The workflow](operations/install.md#the-workflow) |
 | Every configuration key, its type and its default | `docs/reference/configuration.md` | [Configuration reference](reference/configuration.md#configuration-reference) |
 | Every project term, its name in code, and the words it replaces | `docs/glossary.md` | [Migrations](glossary.md#migrations) |
 | The full engineering principles every change follows | `docs/engineering.md` | [Persistent data design](engineering.md#1-persistent-data-design) |

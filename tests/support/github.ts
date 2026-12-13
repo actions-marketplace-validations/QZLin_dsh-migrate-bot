@@ -30,6 +30,8 @@ export class FakeGitHub {
   readonly requests: Array<{ method: string; path: string; body?: unknown }> = []
   readonly issues = new Map<number, FakeIssue>()
   readonly pulls = new Map<number, FakePull>()
+  mergeStatus = 200
+  hasIssues = true
   private next = 1
 
   constructor(readonly repo = 'acme/plugin') {}
@@ -63,6 +65,7 @@ export class FakeGitHub {
       draft: pull.draft,
       merged_at: pull.merged ? '2026-10-10T01:00:00Z' : null,
       merged_by: pull.merged ? { login: 'maintainer' } : null,
+      base: { ref: pull.base },
       head: { ref: pull.head.ref, sha: pull.head.sha, repo: { full_name: this.repo } },
     }
   }
@@ -98,11 +101,13 @@ export class FakeGitHub {
       return this.json(200, { data: { proposal: { pullRequest: { isDraft: pull.draft } } } })
     }
     if (!path.startsWith(own)) return this.json(404, { message: 'Not Found' })
+    if (path === own && method === 'GET') return this.json(200, { has_issues: this.hasIssues })
     const rest = path.slice(own.length)
     const segments = rest.split('/').filter(Boolean)
     const [collection, id, sub] = segments
     const number = id === undefined ? undefined : Number(id)
 
+    if (collection === 'issues' && !this.hasIssues) return this.json(410, { message: 'Issues has been disabled in this repository.' })
     if (collection === 'issues' && number === undefined) {
       if (method === 'GET') {
         const open = [...this.issues.values()].filter(issue => url.searchParams.get('state') !== 'open' || issue.state === 'open')
@@ -141,6 +146,14 @@ export class FakeGitHub {
     if (collection === 'pulls' && number !== undefined) {
       const pull = this.pulls.get(number)
       if (pull === undefined) return this.json(404, { message: 'Not Found' })
+      if (sub === 'merge' && method === 'PUT') {
+        if (body?.sha !== pull.head.sha) return this.json(409, { message: 'Head SHA changed' })
+        if (pull.draft || pull.state !== 'open') return this.json(405, { message: 'Pull request is not mergeable' })
+        if (this.mergeStatus !== 200) return this.json(this.mergeStatus, { message: 'Repository rules prevent merging' })
+        pull.merged = true
+        pull.state = 'closed'
+        return this.json(200, { merged: true, message: 'Pull Request successfully merged', sha: 'e'.repeat(40) })
+      }
       if (sub === 'commits') return this.json(200, pull.commits.map(commit => ({ author: { login: commit.login }, commit: { author: { email: commit.email } } })))
       if (sub === 'comments') return this.json(200, [])
       if (method === 'PATCH') {

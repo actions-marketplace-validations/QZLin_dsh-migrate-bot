@@ -222,3 +222,128 @@ test('a failing check proposes a draft that says what failed, and repairs nothin
     repo.cleanup()
   }
 })
+
+for (const blockedInitially of [false, true]) {
+  test(`the CLI delegates automatic merging ${blockedInitially ? 'on a later run after a blocked attempt' : 'on the first run'}`, async () => {
+    const github = new FakeGitHub('acme/plugin')
+    const { repo, bin, output } = prepare('true')
+    const config = join(repo.work, '.github', 'dsh-migrate.yml')
+    writeFileSync(config, `autoMerge: true\n${readFileSync(config, 'utf8')}`)
+    repo.git(['add', '.github/dsh-migrate.yml'])
+    repo.git(['commit', '--quiet', '-m', 'enable automatic merging'])
+    repo.git(['push', '--quiet', 'origin', 'HEAD:main'])
+    github.mergeStatus = blockedInitially ? 405 : 200
+    // The HTTP fake reads the actual proposal branch, as GitHub does after a push.
+    const fetchImpl: typeof fetch = async (url, init) => {
+      if ((url instanceof Request ? url.method : init?.method ?? 'GET') === 'GET') {
+        for (const pull of github.pulls.values()) pull.head.sha = repo.git(['rev-parse', pull.head.ref], repo.remote)
+      }
+      return github.fetch(url, init)
+    }
+    const server = await serve(fetchImpl)
+    try {
+      const env = { ...environment(repo, bin, output, server.url), GITHUB_STEP_SUMMARY: join(repo.work, '..', 'summary') }
+      const args = ['bump', '--workdir', repo.work, '--target', '0.2.0']
+      const first = await run(args, env)
+      assert.equal(first.status, 0, first.output)
+      const pull = [...github.pulls.values()][0]
+      assert.equal(pull?.merged, !blockedInitially)
+      if (blockedInitially) {
+        assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /Repository rules prevent merging/)
+        github.mergeStatus = 200
+        const fresh = repo.clone()
+        const next = await run(['bump', '--workdir', fresh, '--target', '0.2.0'], { ...env, DSH_MIGRATE_HOME: join(fresh, '..', 'retry-home') })
+        assert.equal(next.status, 0, next.output)
+        assert.equal(pull?.merged, true, next.output)
+        assert.match(next.output, /merge the verified proposal head/)
+      } else {
+        assert.match(readFileSync(output, 'utf8'), /status=accepted/)
+      }
+      const entries = new StateStore(repo.clone()).read().logs.get('0.2.0') ?? []
+      assert.equal(entries.filter(entry => entry.kind === 'event' && entry.event.type === 'bump.done').length, 1)
+      assert.equal(github.pulls.size, 1)
+      assert.match(repo.git(['show', 'dsh-migrate/state:badge.json'], repo.remote), /"message": "dsh-v0\.2\.0"/)
+    } finally {
+      await server.close()
+      repo.cleanup()
+    }
+  })
+}
+
+for (const command of ['bump', 'check']) {
+  test(`${command} runs repository hooks around verification${command === 'bump' ? ' with inline YAML' : ' from a file'}`, async () => {
+    const github = new FakeGitHub('acme/plugin')
+    const server = await serve(github.fetch)
+    const { repo, bin, output } = prepare('node verify.cjs', {
+      '.gitignore': 'node_modules/\nhook-report.json\n',
+      'prepare.cjs': "const fs = require('node:fs'); fs.writeFileSync('metadata.json', JSON.stringify({ version: JSON.parse(fs.readFileSync('package.json')).version }))",
+      'verify.cjs': "const fs = require('node:fs'); require('node:assert/strict').equal(JSON.parse(fs.readFileSync('metadata.json')).version, JSON.parse(fs.readFileSync('package.json')).version)",
+      'report.cjs': "require('node:fs').writeFileSync('hook-report.json', JSON.stringify({ phase: process.env.DSH_MIGRATE_HOOK, status: process.env.DSH_MIGRATE_CHECK_STATUS }))",
+    })
+    const config = join(repo.work, '.github', 'dsh-migrate.yml')
+    writeFileSync(config, `${readFileSync(config, 'utf8')}hooks:\n  ${command === 'bump' ? 'afterBump' : 'beforeChecks'}:\n    - node prepare.cjs\n  afterChecks:\n    - node report.cjs\n`)
+    repo.git(['add', '.github/dsh-migrate.yml'])
+    repo.git(['commit', '--quiet', '-m', 'configure hooks'])
+    repo.git(['push', '--quiet', 'origin', 'HEAD:main'])
+    try {
+      const result = await run([command, '--workdir', repo.work, '--target', '0.2.0', ...(command === 'bump' ? ['--config', readFileSync(config, 'utf8')] : [])], environment(repo, bin, output, server.url))
+      assert.equal(result.status, 0, result.output)
+      assert.deepEqual(JSON.parse(readFileSync(join(repo.work, 'hook-report.json'), 'utf8')), { phase: 'afterChecks', status: 'pass' })
+      const metadata = JSON.parse(readFileSync(join(repo.work, 'metadata.json'), 'utf8'))
+      assert.equal(metadata.version, command === 'bump' ? '1.0.1' : '1.0.0')
+      if (command === 'bump') {
+        assert.equal([...github.pulls.values()][0]?.draft, false)
+        assert.match(repo.git(['show', 'dsh-migrate/proposal:metadata.json'], repo.remote), /1.0.1/)
+      }
+    } finally {
+      await server.close()
+      repo.cleanup()
+    }
+  })
+}
+
+test('afterChecks reports a failed check before the draft is published', async () => {
+  const github = new FakeGitHub('acme/plugin')
+  const server = await serve(github.fetch)
+  const { repo, bin, output } = prepare('false', {
+    '.gitignore': 'node_modules/\nhook-report.json\n',
+    'report.cjs': "require('node:fs').writeFileSync('hook-report.json', process.env.DSH_MIGRATE_CHECK_STATUS)",
+  })
+  const config = join(repo.work, '.github', 'dsh-migrate.yml')
+  writeFileSync(config, `${readFileSync(config, 'utf8')}hooks:\n  afterChecks:\n    - node report.cjs\n`)
+  repo.git(['add', '.github/dsh-migrate.yml'])
+  repo.git(['commit', '--quiet', '-m', 'configure reporting hook'])
+  repo.git(['push', '--quiet', 'origin', 'HEAD:main'])
+  try {
+    const result = await run(['bump', '--workdir', repo.work, '--target', '0.2.0'], environment(repo, bin, output, server.url))
+    assert.equal(result.status, 0, result.output)
+    assert.equal(readFileSync(join(repo.work, 'hook-report.json'), 'utf8'), 'fail')
+    assert.equal([...github.pulls.values()][0]?.draft, true)
+  } finally {
+    await server.close()
+    repo.cleanup()
+  }
+})
+
+for (const command of ['bump', 'check']) {
+  test(`${command} refuses changes made by afterChecks`, async () => {
+    const github = new FakeGitHub('acme/plugin')
+    const server = await serve(github.fetch)
+    const { repo, bin, output } = prepare('true', { 'mutate.cjs': "require('node:fs').writeFileSync('index.js', 'unverified change')" })
+    const config = join(repo.work, '.github', 'dsh-migrate.yml')
+    writeFileSync(config, `${readFileSync(config, 'utf8')}autoMerge: true\nhooks:\n  afterChecks:\n    - node mutate.cjs\n`)
+    repo.git(['add', '.github/dsh-migrate.yml'])
+    repo.git(['commit', '--quiet', '-m', 'configure invalid reporting hook'])
+    repo.git(['push', '--quiet', 'origin', 'HEAD:main'])
+    try {
+      const result = await run([command, '--workdir', repo.work, '--target', '0.2.0'], environment(repo, bin, output, server.url))
+      assert.equal(result.status, 1, result.output)
+      assert.match(result.output, /changed proposal files after verification/)
+      assert.equal(github.pulls.size, 0)
+      assert.equal(github.requests.some(request => request.method === 'PUT'), false)
+    } finally {
+      await server.close()
+      repo.cleanup()
+    }
+  })
+}

@@ -11,6 +11,8 @@ The user-facing capabilities of the Action. This table is the catalogue of recor
 | F5 | Keep the migration record and the README badge on the state branch | the Action | `src/state/store.ts`, `src/workflow/badge.ts` | [The state branch](design/workflow.md#4-the-state-branch) |
 | F6 | Skip a release already processed, and take over an open proposal | `force`, the schedule | `src/workflow/start.ts` | [Starting a migration](design/workflow.md#6-starting-a-migration) |
 | F7 | Read the migration state as JSON | `dsh-migrate status` | `src/cli.ts` | [The state branch](design/workflow.md#4-the-state-branch) |
-| F8 | Print the validated configuration | `dsh-migrate print-config` | `src/config/load.ts` | [Configuration reference](reference/configuration.md#configuration-reference) |
+| F8 | Load configuration from a file or inline YAML, and print its validated form | `config_file`, `config`, `dsh-migrate print-config` | `src/config/load.ts`, `src/cli.ts` | [Configuration reference](reference/configuration.md#configuration-reference) |
+| F9 | Automatically merge a passing proposal at its verified head commit | `autoMerge` | `src/activities/merge.ts`, `src/workflow/machine.ts` | [The proposal](design/workflow.md#5-what-a-consumer-sees) |
+| F10 | Prepare repository metadata before checks and report their outcome through scripts | `hooks` / `bump` / `check` | `src/activities/hooks.ts`, `src/activities/check-tree.ts` | [The proposal](design/workflow.md#5-what-a-consumer-sees) |
 
 The catalogue names capabilities, not every function. A new feature adds a row and an entry in [the index](index.md); a removed feature deletes its row.

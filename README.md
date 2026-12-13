@@ -1,4 +1,4 @@
-# dsh-migrate-bot
+# DSH Plugin Bump Bot
 
 A GitHub Action that raises a [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin to each new `dsh-v*` release and runs the plugin's own checks. It is a composite Action, consults no model, and repairs nothing: it bumps the versions, runs the checks, and proposes what it tried — as a pull request when the checks pass, and as a draft pull request that says what failed when they do not.
 
@@ -8,7 +8,9 @@ For each consumer repository and target release, one migration, which covers the
 
 1. adds the target release to the dsh declarations the plugin runs against — its dependency blocks and `engines.dsh` — without ever raising their minimum, moves development dependencies to the target, and, unless the consumer turns it off, raises each plugin's own `version` by a patch ([dependency version policy](docs/design/workflow.md#dependency-version-policy));
 2. runs the [checks](docs/design/checks.md#the-checks) — mechanical (dependency contract, build, typecheck, tests), boot, and web — and stops at the first failure;
-3. proposes the changed tree on the branch `dsh-migrate/proposal`, with a pull request and an issue that carry the changed fields and the output of every check. A migration whose checks failed publishes the same proposal as a draft, so the change and its failure are read together.
+3. proposes the changed tree on the branch `dsh-migrate/proposal`, with a pull request and, when Issues are enabled, a companion issue that carry the changed fields and the output of every check. A migration whose checks failed publishes the same proposal as a draft, so the change and its failure are read together.
+
+Consumers can use [repository hooks and automatic merging](docs/operations/install.md#the-proposal) to prepare metadata and lockfiles before verification, then merge passing proposals at their verified head commit.
 
 A newer release takes over the open proposal instead of opening a second one. A repository that a release already leaves alone is skipped, and so is a release whose own proposal is still open. The workflow is specified as a statechart; its states and transitions are in the [workflow reference](docs/reference/workflow.md), and the design is in [docs/design/workflow.md](docs/design/workflow.md).
 
@@ -16,7 +18,7 @@ A failure is reported, never repaired. What a failing check needs is a change to
 
 ## Install
 
-A plugin repository adds a workflow that calls this repository's reusable workflow, and optionally a configuration file; [docs/operations/install.md](docs/operations/install.md#the-workflow) has the steps. No secret is needed: the Action uses the workflow's own token.
+A plugin repository runs the Action with inline YAML or a configuration file; [docs/operations/install.md](docs/operations/install.md#the-workflow) has the steps. No secret is needed: the Action uses the workflow's own token.
 
 ```yaml
 name: dsh-migrate
@@ -33,11 +35,23 @@ permissions:
 
 jobs:
   dsh-migrate:
-    uses: QZLin/dsh-migrate-bot/.github/workflows/migrate.yml@v3
-    secrets: inherit
+    runs-on: ubuntu-latest
+    concurrency:
+      group: dsh-migrate-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: DSH Plugin Bump Bot
+        uses: QZLin/dsh-migrate-bot@v3
+        with:
+          config: |
+            target: latest
+            autoMerge: false
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 ```
 
-Every configuration key is in the [configuration reference](docs/reference/configuration.md).
+To use `.github/dsh-migrate.yml`, omit `config`; use `config_file` for another file path. The [reusable workflow](examples/workflow.yml) accepts the same two configuration inputs. Every configuration key is in the [configuration reference](docs/reference/configuration.md).
 
 ## The state branch and the badge
 
@@ -64,3 +78,7 @@ The Action is a composite Action: it installs Node and pnpm on the runner, build
 ## Contributing
 
 [AGENTS.md](AGENTS.md) states the package manager rule, [docs/engineering.md](docs/engineering.md) holds the rules every change follows, and [docs/index.md](docs/index.md) lists every document and the section that owns each subject. Run `pnpm run gates` and `pnpm test` before pushing.
+
+## Special thanks
+
+- royenheart dsh-migrate-bot <https://github.com/royenheart/dsh-migrate-bot>

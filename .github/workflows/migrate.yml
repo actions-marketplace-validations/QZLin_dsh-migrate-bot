@@ -25,14 +25,19 @@ on:
         type: boolean
         required: false
         default: false
-      config:
-        description: The configuration file, relative to the repository root
+      config_file:
+        description: Configuration file relative to the repository root; empty discovers .github/dsh-migrate.yml; mutually exclusive with config
         type: string
         required: false
-        default: .github/dsh-migrate.yml
+        default: ''
+      config:
+        description: Inline YAML configuration; mutually exclusive with config_file
+        type: string
+        required: false
+        default: ''
     outputs:
       status:
-        description: compatible, proposed, unpublished, failed, error, skipped, or the state an event left the migration in
+        description: compatible, proposed, accepted, unpublished, failed, error, skipped, or the state an event left the migration in
         value: ${{ jobs.bump.outputs.status }}
       target_tag:
         description: The target release tag
@@ -66,9 +71,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: action
-        uses: QZLin/dsh-migrate-bot@v3.1.0
+        uses: QZLin/dsh-migrate-bot@v3.2.0
         with:
           command: bump
+          config_file: ${{ inputs.config_file }}
           config: ${{ inputs.config }}
           target: ${{ inputs.target }}
           force: ${{ inputs.force }}

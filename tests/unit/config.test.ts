@@ -8,6 +8,7 @@ test('an empty file yields the defaults', () => {
   for (const raw of [undefined, null, {}]) {
     const config = parseConfig(raw)
     assert.equal(config.target, 'latest')
+    assert.equal(config.autoMerge, false)
     assert.equal(config.bump.ownVersion, true)
     assert.equal(config.checks.boot.enabled, true)
     assert.equal(config.checks.boot.timeoutMs, 180_000)
@@ -51,4 +52,16 @@ test('a partial section keeps the defaults of its other keys', () => {
 test('the shipped example configuration validates', () => {
   const config = loadConfigFile(join(appRootFrom(import.meta.url), 'examples', 'dsh-migrate.yml'))
   assert.equal(config.target, 'latest')
+})
+
+test('automatic merging is opt-in', () => {
+  assert.equal(parseConfig({ autoMerge: true }).autoMerge, true)
+  assert.throws(() => parseConfig({ autoMerge: 'yes' }), /autoMerge/)
+})
+
+test('hook phases validate commands and default to empty lists', () => {
+  assert.deepEqual(parseConfig({}).hooks, { beforeBump: [], afterBump: [], beforeChecks: [], afterChecks: [] })
+  assert.deepEqual(parseConfig({ hooks: { afterBump: ['node scripts/sync.mjs'] } }).hooks.afterBump, ['node scripts/sync.mjs'])
+  assert.throws(() => parseConfig({ hooks: { afterBump: [''] } }), /hooks.afterBump/)
+  assert.throws(() => parseConfig({ hooks: { afterCheck: [] } }), /afterCheck/)
 })

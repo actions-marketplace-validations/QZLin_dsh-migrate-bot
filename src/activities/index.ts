@@ -3,7 +3,10 @@ import { changedPaths, isTreeChanged, treeDiff } from '../git/worktree.ts'
 import { pluginNames } from '../plugins.ts'
 import { renderProposal } from '../github/templates.ts'
 import { bumpTree } from './bump.ts'
+import { runHooks } from './hooks.ts'
+import { checksFor } from '../workflow/machine.ts'
 import { CheckRunner } from './checks.ts'
+import { mergeProposal } from './merge.ts'
 import { publishProposal } from './proposal.ts'
 import type { ActivityRunner } from '../engine.ts'
 import type { MigrateConfig } from '../config/schema.ts'
@@ -37,15 +40,27 @@ export function createActivities(deps: ActivityDeps): ActivityRunner {
 
   return async (request, context) => {
     switch (request.activity) {
-      case 'bump':
-        return { event: { type: 'bump.done', ...bumpTree({ workdir: deps.workdir, target: context.input.target, ownVersion: context.input.settings.ownVersion }) } }
+      case 'bump': {
+        const hookDeps = { ...deps, release: context.input.target, runDir }
+        runHooks('beforeBump', hookDeps)
+        const bumped = bumpTree({ workdir: deps.workdir, target: context.input.target, ownVersion: context.input.settings.ownVersion })
+        runHooks('afterBump', hookDeps)
+        return { event: { type: 'bump.done', ...bumped } }
+      }
       case 'check': {
+        const hookDeps = { ...deps, release: context.input.target, runDir }
+        if (context.queue.length === checksFor(context.input.settings).length) runHooks('beforeChecks', hookDeps)
         const result = await checks.run(request, context.input.target)
         results.set(result.check, result)
+        if (result.outcome === 'fail' || context.queue.length === 1) runHooks('afterChecks', { ...hookDeps, checkStatus: result.outcome === 'fail' ? 'fail' : context.checksPassed > 0 || result.outcome === 'pass' ? 'pass' : 'skipped' })
         return { event: { type: 'check.done', result } }
       }
       case 'inspectTree':
         return { event: { type: 'tree.inspected', changed: isTreeChanged(deps.workdir), files: changedPaths(deps.workdir).length } }
+      case 'mergeProposal': {
+        if (deps.github === undefined || context.proposal === undefined) throw new Error('merging needs a GitHub token and a proposal')
+        return { event: await mergeProposal(deps.github.client, deps.github.repository, context.proposal, context.failure !== undefined, deps.github.defaultBranch) }
+      }
       case 'publishProposal': {
         if (deps.github === undefined) throw new Error('publishing needs a GitHub token')
         const documents = renderProposal({

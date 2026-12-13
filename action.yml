@@ -1,6 +1,6 @@
 name: DSH Plugin Bump Bot
 description: Raise a DeepSeek Harness plugin to a new dsh-v* release, run its checks, and propose the result. No model is consulted.
-author: royenheart
+author: QZLin
 branding:
   icon: refresh-cw
   color: blue
@@ -13,10 +13,14 @@ inputs:
     description: The plugin checkout, relative to the workspace
     required: false
     default: '.'
-  config:
-    description: The configuration file, relative to the plugin checkout
+  config_file:
+    description: Configuration file relative to the plugin checkout; empty discovers .github/dsh-migrate.yml when present; mutually exclusive with config
     required: false
-    default: .github/dsh-migrate.yml
+    default: ''
+  config:
+    description: Inline YAML configuration; mutually exclusive with config_file; otherwise the same schema and defaults as a configuration file
+    required: false
+    default: ''
   target:
     description: "The dsh release to bump the plugins to: latest, a version such as 0.2.1-rc.2, or a dsh-v* tag; empty uses the target in the configuration"
     required: false
@@ -31,7 +35,7 @@ inputs:
     default: 'false'
 outputs:
   status:
-    description: compatible, proposed, unpublished, failed, error, skipped, or the state an event left the migration in
+    description: compatible, proposed, accepted, unpublished, failed, error, skipped, or the state an event left the migration in
     value: ${{ steps.run.outputs.status }}
   target_tag:
     description: The target release tag
@@ -55,13 +59,16 @@ runs:
       with:
         node-version: 24
     # The pnpm version has one source: packageManager in this Action's manifest,
-    # which `pnpm/action-setup` cannot read for a path outside the workspace.
+    # passed to `pnpm/action-setup` relative to the consumer workspace.
     - id: pnpm
       shell: bash
-      run: echo "version=$(node -p "require(process.env.GITHUB_ACTION_PATH + '/package.json').packageManager.replace(/^pnpm@/, '')")" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "manifest=$(node -p "require('node:path').relative(process.env.GITHUB_WORKSPACE, process.env.GITHUB_ACTION_PATH + '/package.json')")" >> "$GITHUB_OUTPUT"
+        echo "version=$(node -p "require(process.env.GITHUB_ACTION_PATH + '/package.json').packageManager.replace(/^pnpm@/, '')")" >> "$GITHUB_OUTPUT"
     - uses: pnpm/action-setup@v4
       with:
         version: ${{ steps.pnpm.outputs.version }}
+        package_json_file: ${{ steps.pnpm.outputs.manifest }}
     - shell: bash
       working-directory: ${{ github.action_path }}
       run: pnpm install --frozen-lockfile
@@ -73,6 +80,7 @@ runs:
       env:
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_WORKDIR: ${{ inputs.workdir }}
+        INPUT_CONFIG_FILE: ${{ inputs.config_file }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_TARGET: ${{ inputs.target }}
         INPUT_FORCE: ${{ inputs.force }}

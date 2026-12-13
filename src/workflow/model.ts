@@ -41,7 +41,8 @@ export const proposalSchema = z.strictObject({
   branch: z.string().min(1),
   /** The commit the proposal branch was pushed at. */
   headSha: z.string().min(1),
-  issue: linkSchema,
+  /** Absent when the consumer disables Issues; existing event logs retain their links. */
+  issue: linkSchema.optional(),
   pullRequest: linkSchema,
   /**
    * Whether the pull request is a draft. A migration whose checks failed still
@@ -70,6 +71,8 @@ export const settingsSchema = z.strictObject({
   publish: z.boolean(),
   /** Whether each plugin's own `version` is raised by a patch as well. */
   ownVersion: z.boolean(),
+  /** Opt-in; released event logs without this field keep manual merging. */
+  autoMerge: z.boolean().default(false),
 })
 export type Settings = z.infer<typeof settingsSchema>
 
@@ -104,6 +107,8 @@ export const migrationEventSchema = z.discriminatedUnion('type', [
     merged: z.boolean(),
     mergeSha: z.string().optional(),
   }),
+  z.strictObject({ type: z.literal('merge.requested') }),
+  z.strictObject({ type: z.literal('merge.deferred'), detail: z.string().min(1) }),
   z.strictObject({ type: z.literal('proposal.superseded'), by: z.string().min(1) }),
 ])
 export type MigrationEvent = z.infer<typeof migrationEventSchema>
