@@ -65,7 +65,7 @@ runs:
       run: |
         echo "manifest=$(node -p "require('node:path').relative(process.env.GITHUB_WORKSPACE, process.env.GITHUB_ACTION_PATH + '/package.json')")" >> "$GITHUB_OUTPUT"
         echo "version=$(node -p "require(process.env.GITHUB_ACTION_PATH + '/package.json').packageManager.replace(/^pnpm@/, '')")" >> "$GITHUB_OUTPUT"
-    - uses: pnpm/action-setup@v4
+    - uses: pnpm/action-setup@v6
       with:
         version: ${{ steps.pnpm.outputs.version }}
         package_json_file: ${{ steps.pnpm.outputs.manifest }}
